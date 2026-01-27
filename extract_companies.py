@@ -1,8 +1,18 @@
 import pandas as pd
 import sys
+import os
 
-def extract_companies(excel_file):
-    df = pd.read_excel(excel_file)
+def extract_companies(file_path):
+    # Detect file type and read accordingly
+    file_ext = os.path.splitext(file_path)[1].lower()
+    
+    if file_ext == '.csv':
+        df = pd.read_csv(file_path)
+    elif file_ext in ['.xlsx', '.xls']:
+        df = pd.read_excel(file_path)
+    else:
+        print(f"Error: Unsupported file type '{file_ext}'. Please use .csv, .xlsx, or .xls")
+        return
     
     name_col = None
     url_col = None
@@ -31,7 +41,8 @@ def extract_companies(excel_file):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python extract_companies.py <excel_file>")
+        print("Usage: python extract_companies.py <file_path>")
+        print("Supported formats: .csv, .xlsx, .xls")
         sys.exit(1)
     
     extract_companies(sys.argv[1])
