@@ -18,14 +18,16 @@ def extract_companies(excel_file):
         print("Error: Could not find company name or URL columns")
         return
     
+    count = 0
     for idx, row in df.iterrows():
-            company_name = row[name_col]
-            company_url = row[url_col]
-            
-            if pd.isna(company_name) or pd.isna(company_url):
-                continue
-                
-            print(f"Company {idx + 1}: {company_name} - {company_url}")
+        company_name = row[name_col]
+        company_url = row[url_col]
+        
+        if pd.isna(company_name) or pd.isna(company_url):
+            continue
+        
+        count += 1
+        print(f"Company {count}: {company_name} - {company_url}")
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
