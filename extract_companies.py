@@ -19,9 +19,13 @@ def extract_companies(excel_file):
         return
     
     for idx, row in df.iterrows():
-        company_name = row[name_col]
-        company_url = row[url_col]
-        print(f"Company {idx + 1}: {company_name} - {company_url}")
+            company_name = row[name_col]
+            company_url = row[url_col]
+            
+            if pd.isna(company_name) or pd.isna(company_url):
+                continue
+                
+            print(f"Company {idx + 1}: {company_name} - {company_url}")
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
