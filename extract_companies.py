@@ -18,11 +18,18 @@ def extract_companies(file_path):
     url_col = None
     
     for col in df.columns:
-        col_lower = str(col).lower()
-        if 'name' in col_lower and name_col is None:
-            name_col = col
-        if any(keyword in col_lower for keyword in ['url', 'website', 'link']) and url_col is None:
-            url_col = col
+            col_lower = str(col).lower()
+            # Prioritize "company name" over just "name"
+            if 'company' in col_lower and 'name' in col_lower:
+                name_col = col
+            elif 'name' in col_lower and name_col is None and 'first' not in col_lower and 'last' not in col_lower:
+                name_col = col
+            
+            # Prioritize "website" over "url", and exclude "linkedin"
+            if 'website' in col_lower:
+                url_col = col
+            elif url_col is None and 'linkedin' not in col_lower and any(keyword in col_lower for keyword in ['url', 'link']):
+                url_col = col
     
     if name_col is None or url_col is None:
         print("Error: Could not find company name or URL columns")
