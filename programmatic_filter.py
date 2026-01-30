@@ -119,43 +119,74 @@ WEAK_PASS_SIGNALS = {'our clients', 'case studies', 'our work', 'portfolio', 'su
 # ============================================================================
 # SCRAPING FUNCTIONS
 # ============================================================================
-
 def scrape_homepage(domain: str, timeout: int = 15) -> Tuple[str, str]:
-    """Fetch homepage HTML"""
-    try:
-        if not domain.startswith('http'):
-            domain = f'https://{domain}'
-        
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        }
-        
-        response = requests.get(domain, headers=headers, timeout=timeout, allow_redirects=True)
-        response.raise_for_status()
-        return response.text.lower(), response.url
-    except:
-        return "", ""
-
+    """
+    Enhanced scraping with multiple attempts and fallbacks
+    """
+    # Normalize domain
+    domain = domain.strip()
+    if not domain.startswith('http'):
+        domain = f'https://{domain}'
+    domain = domain.rstrip('/')
+    
+    # Different URL variations to try
+    urls_to_try = [domain]
+    
+    # Add www variant if not present
+    if '://www.' not in domain:
+        urls_to_try.append(domain.replace('://', '://www.'))
+    else:
+        urls_to_try.append(domain.replace('://www.', '://'))
+    
+    # Different user agents
+    user_agents = [
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+        'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    ]
+    
+    for url in urls_to_try:
+        for ua in user_agents:
+            try:
+                headers = {
+                    'User-Agent': ua,
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+                    'Accept-Language': 'en-US,en;q=0.5',
+                    'Accept-Encoding': 'gzip, deflate, br',
+                    'Connection': 'keep-alive',
+                    'Upgrade-Insecure-Requests': '1',
+                }
+                
+                response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+                
+                if response.status_code == 200 and len(response.text) > 500:
+                    return response.text.lower(), response.url
+                    
+            except Exception:
+                continue
+    
+    return "", ""
 
 def scrape_about_page(domain: str, timeout: int = 15) -> Tuple[str, str]:
-    """Fetch About page HTML"""
+    """
+    Try to scrape about page with multiple path variations
+    """
     if not domain.startswith('http'):
         base_url = f'https://{domain}'
     else:
         base_url = domain.rstrip('/')
     
-    about_paths = ['/about', '/about-us', '/about-us/', '/about/', '/company', '/who-we-are']
+    about_paths = ['/about', '/about-us', '/about/', '/about-us/', '/company', '/who-we-are', '/our-story']
     
     headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     }
     
     for path in about_paths:
         try:
             response = requests.get(base_url + path, headers=headers, timeout=timeout, allow_redirects=True)
-            if response.status_code == 200:
+            if response.status_code == 200 and len(response.text) > 500:
                 return response.text.lower(), response.url
         except:
             continue
@@ -245,37 +276,36 @@ def make_decision(domain_signals: Dict, content_signals: Dict) -> Dict:
     if ndr >= 1:
         return {'decision': 'REJECT', 'confidence': 'HIGH', 'reason': f"Non-dev services: {', '.join(content_signals['non_dev_reject_matches'][:2])}"}
     
-    # RULE 6: Strong product signals + no strong agency signals
+    # RULE 3: Strong product signals + no strong agency signals
     if sr >= 2 and strong_pass_count == 0:
         return {'decision': 'REJECT', 'confidence': 'HIGH', 'reason': f"Product signals: {', '.join(reject_matches[:3])}"}
     
-    # RULE 7: Some reject + only weak pass = UNCLEAR (not reject - let LLM decide)
-    # Companies like SchoolHarbor say "our platform" but also have client work indicators
+    # RULE 4: Some reject + only weak pass = UNCLEAR (not reject - let LLM decide)
     if sr >= 1 and strong_pass_count == 0 and sp >= 1 :
         return {'decision': 'UNCLEAR', 'confidence': 'LOW', 
                 'reason': f"Mixed signals - reject: {reject_matches[:2]}, pass: {pass_matches[:2]}"}
     
-    # RULE 7b: Some reject + NO pass signals at all = reject
+    # RULE 4b: Some reject + NO pass signals at all = reject
     if sr >= 1 and sp == 0 :
         return {'decision': 'REJECT', 'confidence': 'MEDIUM', 'reason': f"Product indicators: {', '.join(reject_matches[:2])}"}
-    
-    # RULE 8: Strong agency signals
+
+    # RULE 5: Strong agency signals
     if strong_pass_count >= 2:
         return {'decision': 'PASS', 'confidence': 'HIGH', 'reason': f"Agency signals: {', '.join(strong_pass_matches[:3])}"}
     
-    # RULE 9: One strong agency signal + no reject
+    # RULE 6: One strong agency signal + no reject
     if strong_pass_count >= 1 and sr == 0:
         return {'decision': 'PASS', 'confidence': 'MEDIUM', 'reason': f"Agency signals: {', '.join(strong_pass_matches[:2])}"}
-    
-    # RULE 10: Some pass signals + no reject
+
+    # RULE 7: Some pass signals + no reject
     if sp >= 2 and sr == 0:
         return {'decision': 'PASS', 'confidence': 'LOW', 'reason': f"Agency indicators: {', '.join(pass_matches[:2])}"}
     
-    # RULE 11: Domain suggests agency
+    # RULE 8: Domain suggests agency
     if domain_signals.get('domain_has_agency') or domain_signals.get('domain_has_studio') or domain_signals.get('domain_has_digital'):
         return {'decision': 'PASS', 'confidence': 'LOW', 'reason': "Domain name suggests agency"}
     
-    # RULE 12: Mixed or insufficient
+    # RULE 9: Mixed or insufficient
     return {'decision': 'UNCLEAR', 'confidence': 'LOW', 
             'reason': f"Mixed signals - reject: {reject_matches[:2]}, pass: {pass_matches[:2]}" if (sr > 0 or sp > 0) else "Insufficient signals"}
 
@@ -407,12 +437,7 @@ if __name__ == "__main__":
     
     start_time = time.time()
     # Manual test examples
-    test_filter("https://www.minimal.audio/", "https://www.advexai.com/")
-    test_filter("https://www.beaninfosys.com/", "https://www.beaninfosys.com/")
-    test_filter("Intelligent Mobile", "https://www.intelligentmobile.com/")
-
-
-
+    test_filter("Goopter eCommerce Solutions", "https://goopter.com")
     
     elapsed_time = time.time() - start_time
     
