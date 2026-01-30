@@ -1,21 +1,25 @@
 """
-MAIN - Run the lead qualification filter on your companies
+MAIN - Run the lead qualification pipeline
 """
 
 import pandas as pd
-from orchestrator import triage_batch
+from orchestrator import run_pipeline
+from llm_triage import test_triage
 
 # Load companies
 df = pd.read_csv('companies.csv')
 companies = df.to_dict('records')
 
-# Run filter
-results = triage_batch(
+# Run pipeline
+results = run_pipeline(
     companies,
-    pass_file="pass_and_unclear.csv",  # Companies needing LLM processing
-    reject_file="rejected.csv"          # Companies to skip
+    run_llm_triage=True,      # Set False to skip LLM triage
+    rate_limit_scrape=0.5,    # Seconds between scrape requests
+    rate_limit_llm=0.5        # Seconds between LLM API calls
 )
 
-# Summary
-print(f"Companies for LLM research: {len(results['pass']) + len(results['unclear'])}")
-print(f"Companies skipped: {len(results['reject'])}")
+'''
+test_triage("CommonPlaces", "commonplaces.com")
+test_triage("hyperglade","www.hyperglade.com")
+test_triage("goopter","https://www.goopter.com")
+'''
