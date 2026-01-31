@@ -10,87 +10,13 @@ from typing import Dict, List, Tuple
 from programmatic_filter import extract_text_content
 import os
 from dotenv import load_dotenv
+from scraper import scrape_about_page, scrape_homepage,extract_text_content
 
 #LOAD OPENAPI KEY
 load_dotenv()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 if not OPENAI_API_KEY:
     raise RuntimeError("OPENAI_API_KEY not set")
-
-def scrape_with_retries(domain: str, timeout: int = 15) -> Tuple[str, str]:
-    """
-    Enhanced scraping with multiple attempts and fallbacks
-    """
-    # Normalize domain
-    domain = domain.strip()
-    if not domain.startswith('http'):
-        domain = f'https://{domain}'
-    domain = domain.rstrip('/')
-    
-    # Different URL variations to try
-    urls_to_try = [domain]
-    
-    # Add www variant if not present
-    if '://www.' not in domain:
-        urls_to_try.append(domain.replace('://', '://www.'))
-    else:
-        urls_to_try.append(domain.replace('://www.', '://'))
-    
-    # Different user agents
-    user_agents = [
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-        'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
-    ]
-    
-    for url in urls_to_try:
-        for ua in user_agents:
-            try:
-                headers = {
-                    'User-Agent': ua,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-                    'Accept-Language': 'en-US,en;q=0.5',
-                    'Connection': 'keep-alive',
-                    'Upgrade-Insecure-Requests': '1',
-                }
-                
-                response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
-                
-                if response.status_code == 200 and len(response.text) > 500:
-                    return response.text.lower(), response.url
-                    
-            except Exception:
-                continue
-    
-    return "", ""
-
-
-def scrape_about_with_retries(domain: str, timeout: int = 15) -> Tuple[str, str]:
-    """
-    Try to scrape about page with multiple path variations
-    """
-    if not domain.startswith('http'):
-        base_url = f'https://{domain}'
-    else:
-        base_url = domain.rstrip('/')
-    
-    about_paths = ['/about', '/about-us', '/about/', '/about-us/', '/company', '/who-we-are', '/our-story']
-    
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    }
-    
-    for path in about_paths:
-        try:
-            response = requests.get(base_url + path, headers=headers, timeout=timeout, allow_redirects=True)
-            if response.status_code == 200 and len(response.text) > 500:
-                return response.text.lower(), response.url
-        except:
-            continue
-    
-    return "", ""
-
 
 def llm_triage(company_name: str, domain: str, max_retries: int = 2) -> Dict:
     """
@@ -112,12 +38,12 @@ def llm_triage(company_name: str, domain: str, max_retries: int = 2) -> Dict:
     """
     
     # Scrape content with enhanced retries
-    html, _ = scrape_with_retries(domain)
+    html, _ = scrape_homepage(domain)
     text = extract_text_content(html) if html else ""
     
     # Try about page if homepage is thin
     if len(text) < 200:
-        about_html, _ = scrape_about_with_retries(domain)
+        about_html, _ = scrape_about_page(domain)
         if about_html:
             text += " " + extract_text_content(about_html)
     
@@ -156,9 +82,14 @@ CRITERIA FOR REJECT:
 
 Based on the website text, is this company a dev/web/software agency that does client work?
 
-Reply in this exact format:
+If the website text is garbled, corrupted, or unreadable, reply:
+DECISION: UNREADABLE
+REASON: Website text is corrupted/unreadable
+
+Otherwise reply in this exact format:
 DECISION: PASS or REJECT
-REASON: One sentence explanation"""
+REASON: One sentence explanation
+"""
 
     client = openai.OpenAI()
     
@@ -187,7 +118,7 @@ REASON: One sentence explanation"""
                     reason = line.replace('REASON:', '').strip()
             
             # Check if LLM couldn't read the content (garbled/corrupted)
-            garbled_keywords = ['garbled', 'corrupted', 'unreadable', 'gibberish', 'nonsensical', 'no clear', 'does not provide']
+            garbled_keywords = ['garbled', 'corrupted', 'unreadable', 'gibberish', 'nonsensical']
             if decision == 'REJECT' and any(kw in reason.lower() for kw in garbled_keywords):
                 decision = 'MANUAL_REVIEW'
                 reason = f"Text extraction failed: {reason}"
@@ -297,4 +228,5 @@ def test_triage(company_name: str, domain: str):
 
 if __name__ == "__main__":
     # Test with a sample company
-    test_triage("CommonPlaces", "commonplaces.com")
+    test_triage("SAS Shoes","https://stevescomfortshoes.com")
+    test_triage("Bytes & Bots","https://bytesandbots.com")    	

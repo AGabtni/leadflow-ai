@@ -14,7 +14,7 @@ companies = df.to_dict('records')
 results = run_pipeline(
     companies,
     run_llm_triage=True,      # Set False to skip LLM triage
-    rate_limit_scrape=0.5,    # Seconds between scrape requests
+    rate_limit_scrape=1.0,    # Seconds between scrape requests
     rate_limit_llm=0.5        # Seconds between LLM API calls
 )
 

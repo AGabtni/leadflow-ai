@@ -8,11 +8,10 @@ Output: PASS / REJECT / UNCLEAR
 - UNCLEAR → Send to LLM triage
 """
 
-import requests
-from bs4 import BeautifulSoup
-from typing import Dict, List, Tuple
+from typing import Dict
 from urllib.parse import urlparse
 import time
+from scraper import scrape_about_page, scrape_homepage,extract_text_content
 
 # ============================================================================
 # SIGNAL DEFINITIONS
@@ -46,7 +45,7 @@ STRONG_REJECT_SIGNALS = [
     "blockchain platform", "fintech platform", "mobile commerce platform",
     "recruiting platform", "recruitment platform", "ai agent", "ai analyst",
     "virtual data scientist", "predictive analytics", "predictive modeling",
-    "auto ml", "automl", "mlops","digital platform",
+    "automl", "mlops","digital platform",
     
     # Fintech/Investment platforms
     "invest with us", "invest today", "start investing", "investment platform",
@@ -119,101 +118,6 @@ WEAK_PASS_SIGNALS = {'our clients', 'case studies', 'our work', 'portfolio', 'su
 # ============================================================================
 # SCRAPING FUNCTIONS
 # ============================================================================
-def scrape_homepage(domain: str, timeout: int = 15) -> Tuple[str, str]:
-    """
-    Enhanced scraping with multiple attempts and fallbacks
-    """
-    # Normalize domain
-    domain = domain.strip()
-    if not domain.startswith('http'):
-        domain = f'https://{domain}'
-    domain = domain.rstrip('/')
-    
-    # Different URL variations to try
-    urls_to_try = [domain]
-    
-    # Add www variant if not present
-    if '://www.' not in domain:
-        urls_to_try.append(domain.replace('://', '://www.'))
-    else:
-        urls_to_try.append(domain.replace('://www.', '://'))
-    
-    # Different user agents
-    user_agents = [
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-        'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
-    ]
-    
-    for url in urls_to_try:
-        for ua in user_agents:
-            try:
-                headers = {
-                    'User-Agent': ua,
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-                    'Accept-Language': 'en-US,en;q=0.5',
-                    'Accept-Encoding': 'gzip, deflate, br',
-                    'Connection': 'keep-alive',
-                    'Upgrade-Insecure-Requests': '1',
-                }
-                
-                response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
-                
-                if response.status_code == 200 and len(response.text) > 500:
-                    return response.text.lower(), response.url
-                    
-            except Exception:
-                continue
-    
-    return "", ""
-
-def scrape_about_page(domain: str, timeout: int = 15) -> Tuple[str, str]:
-    """
-    Try to scrape about page with multiple path variations
-    """
-    if not domain.startswith('http'):
-        base_url = f'https://{domain}'
-    else:
-        base_url = domain.rstrip('/')
-    
-    about_paths = ['/about', '/about-us', '/about/', '/about-us/', '/company', '/who-we-are', '/our-story']
-    
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    }
-    
-    for path in about_paths:
-        try:
-            response = requests.get(base_url + path, headers=headers, timeout=timeout, allow_redirects=True)
-            if response.status_code == 200 and len(response.text) > 500:
-                return response.text.lower(), response.url
-        except:
-            continue
-    
-    return "", ""
-
-
-def extract_text_content(html: str) -> str:
-    """Extract visible text from HTML"""
-    if not html:
-        return ""
-    
-    soup = BeautifulSoup(html, 'html.parser')
-    
-    for element in soup(['script', 'style', 'nav', 'footer', 'header', 'aside', 
-                         'noscript', 'iframe', 'svg', 'meta', 'link']):
-        element.decompose()
-    
-    for element in soup.find_all(style=lambda x: x and ('display:none' in str(x).replace(' ', '') or 'visibility:hidden' in str(x).replace(' ', ''))):
-        element.decompose()
-    
-    for element in soup.find_all(['input', 'textarea', 'select', 'option', 'button']):
-        element.decompose()
-    
-    text = soup.get_text(separator=' ')
-    return ' '.join(text.split()).lower()
-
 
 # ============================================================================
 # SIGNAL DETECTION
@@ -417,9 +321,9 @@ def test_filter(company_name: str, domain: str, research_text: str = None):
     print(f"Testing: {company_name}")
     print(f"Domain: {domain}")
     print(f"{'='*60}")
-    
+
     result = programmatic_filter(company_name, domain, research_text)
-    
+
     print(f"\nDecision: {result['decision']} ({result['confidence']})")
     print(f"Reason: {result['reason']}")
     print(f"Page checked: {result['page_checked']}")
@@ -432,13 +336,13 @@ def test_filter(company_name: str, domain: str, research_text: str = None):
     
     return result
 
-
 if __name__ == "__main__":
     
     start_time = time.time()
-    # Manual test examples
-    test_filter("Goopter eCommerce Solutions", "https://goopter.com")
-    
+
+    test_filter("SAS Shoes","https://stevescomfortshoes.com")
+    test_filter("Bytes & Bots","https://bytesandbots.com") 
+    	
     elapsed_time = time.time() - start_time
     
     print(f"\n  Execution time:")
