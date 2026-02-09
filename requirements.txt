@@ -4,3 +4,4 @@ python-dotenv>=1.0.0
 tqdm>=4.66.0
 openpyxl
 openai
+python-dateutil

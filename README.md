@@ -1,165 +1,61 @@
-# Lead Qualification Automation
+# Lead Classifier — 2 Phase System
 
-Automatically classify companies into Tier 1/2/3 using Perplexity AI's web search capabilities.
+## What it does
 
-## Quick Start (Windows)
+**Phase 1** (`phase1_classify.py`) — Classifies leads using Apollo fields only. No API calls. Free.
+- TIER 2: Funded within 12 months (any amount), funded 12-24 months ($2M+), or revenue $1M+
+- TIER 3: No website
+- INCONCLUSIVE: Everything else → send to Phase 2
 
-### 1. Install Python
-If you don't have Python installed:
-- Download from https://www.python.org/downloads/
-- During install, check "Add Python to PATH"
+**Phase 2** (`phase2_classify.py`) — Classifies INCONCLUSIVE leads using Perplexity web search.
+- Visits the website, searches for growth signals
+- Outputs TIER 2 or TIER 3
 
-### 2. Set Up the Project
-
-Open Command Prompt (or PowerShell) and run:
-
-```cmd
-cd path\to\lead_qualifier
-
-# Create virtual environment (recommended)
-python -m venv venv
-venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-```
-
-### 3. Get Your Perplexity API Key
-
-1. Go to https://www.perplexity.ai/settings/api
-2. Sign up / Log in
-3. Click "Generate" to create an API key
-4. Copy the key (starts with `pplx-`)
-
-### 4. Configure API Key
-
-Create a file named `.env` in the project folder:
+## Setup
 
 ```
-PERPLEXITY_API_KEY=pplx-your-actual-key-here
+pip install aiohttp pandas python-dotenv tqdm openai
 ```
 
-Or copy the example:
-```cmd
-copy .env.example .env
+Create a `.env` file in the same directory:
 ```
-Then edit `.env` with your key.
-
-### 5. Run the Script
-
-```cmd
-# Basic usage
-python lead_qualifier.py your_apollo_export.csv
-
-# Specify output file
-python lead_qualifier.py input.csv output.csv
-
-# Test with sample data
-python lead_qualifier.py sample_input.csv
+PERPLEXITY_API_KEY=your_key_here
 ```
 
-## How It Works
+## Usage
 
-```
-Input CSV (Apollo) ──► Script ──► Perplexity API ──► Output CSV
-                          │              │
-                          │              ▼
-                          │       Web searches:
-                          │       • Company website
-                          │       • LinkedIn page
-                          │       • Careers/jobs page
-                          │              │
-                          │              ▼
-                          │       AI Classification
-                          │       based on tier patterns
-                          │              │
-                          ▼              ▼
-                    Results with Tier + Reasons
+```bash
+# Step 1: Run Phase 1 on your filtered Apollo export
+python phase1_classify.py input.csv
+
+# Step 2: Review the output (input_phase1.csv)
+# Check TIER 2 and TIER 3 classifications look right
+
+# Step 3: Feed Phase 1 output directly into Phase 2
+# It will automatically skip already-classified rows and only process INCONCLUSIVE
+python phase2_classify.py input_phase1.csv
+
+# Done. Output has all leads classified as TIER 2 or TIER 3.
 ```
 
-## Tier Classification
+## Required CSV columns
 
-**Tier 1 (High Priority):**
-- Actively hiring
-- 31-50 employees
-- Growth/scaling language
-- 5-15 years old
-- Inc. 5000 or capacity constraints
+- `Website` (required)
+- `Company Name` (required for Phase 2)
+- `Annual Revenue` (optional, used by Phase 1)
+- `Latest Funding Amount` (optional, used by Phase 1)
+- `Last Raised At` (optional, used by Phase 1)
+- `# Employees` (optional, context only)
+- `Country` (optional, context only)
 
-**Tier 2 (Medium Priority):**
-- Mixed signals
-- Expansion mentions but no job postings
-- "Partner" + "selective" language
-- Referral-heavy
+## File structure
 
-**Tier 3 (Low Priority):**
-- No hiring + stable operations
-- 20+ years old
-- Government/nonprofit focus
-- Strong inbound already
-
-## Input/Output Format
-
-**Input columns (from Apollo):**
-- First Name, Last Name, Title
-- Company Name ✓ (required)
-- Email
-- \# Employees ✓ (required)
-- Person Linkedin Url
-- Website ✓ (required)
-- Country
-
-**Output adds:**
-- `Tier` - "TIER 1", "TIER 2", "TIER 3", or "UNCLASSIFIED"
-- `Why` - Bullet points explaining the classification
-
-## Configuration
-
-Edit these values in `lead_qualifier.py` if needed:
-
-```python
-REQUESTS_PER_MINUTE = 50   # API rate limit
-BATCH_SIZE = 10            # Concurrent requests
-MODEL = "sonar"            # or "sonar-pro" for better quality
 ```
-
-## Cost Estimate
-
-With Perplexity Sonar at ~$1/1M tokens:
-- 500 companies ≈ $0.40
-- 1000 companies ≈ $0.80
-
-The script shows estimated cost after completion.
-
-## Troubleshooting
-
-**"PERPLEXITY_API_KEY not found"**
-- Make sure `.env` file exists in the same folder as the script
-- Check there are no spaces around the `=` sign
-
-**"Rate limited" errors**
-- Lower `REQUESTS_PER_MINUTE` to 30
-- The script auto-retries with backoff
-
-**"Missing required columns"**
-- Check your CSV has columns: `Company Name`, `Website`, `# Employees`
-- Column names are case-sensitive
-
-**Unicode errors**
-- Save your CSV as UTF-8 encoding
-- The script tries latin-1 as fallback
-
-## Resuming Failed Runs
-
-The script saves progress every 50 companies. If it crashes:
-1. Check the output file for already-processed companies
-2. Remove processed rows from input CSV
-3. Run again with the remaining rows
-4. Manually combine the output files
-
-## Advanced: Customizing Tier Patterns
-
-Edit the `CLASSIFICATION_PROMPT` in `lead_qualifier.py` to adjust:
-- Tier criteria
-- What signals to look for
-- Output format
+lead_classifier/
+├── phase1_classify.py          # Phase 1 script
+├── phase2_classify.py          # Phase 2 script
+├── prompts/
+│   └── phase2_prompt.txt       # Perplexity prompt
+├── .env                        # Your API keys (create this)
+└── README.md
+```
