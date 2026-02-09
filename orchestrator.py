@@ -5,13 +5,14 @@ Stage 2: LLM triage on UNCLEAR → PASS / REJECT / MANUAL_REVIEW
 """
 
 import pandas as pd
-from typing import List, Dict
+from typing import Dict
 import time
+import os
 from programmatic_filter import programmatic_filter
 from llm_triage import llm_triage
 
 
-def run_pipeline(companies: List[Dict], 
+def run_pipeline(input_file: str = None,
                  run_llm_triage: bool = True,
                  rate_limit_scrape: float = 0.5,
                  rate_limit_llm: float = 0.5) -> Dict:
@@ -20,6 +21,7 @@ def run_pipeline(companies: List[Dict],
     
     Args:
         companies: List of dicts with 'Company Name' and 'Website' keys
+        input_file: Path to original input file (xlsx or csv) for updating
         run_llm_triage: Whether to run LLM triage on UNCLEAR companies
         rate_limit_scrape: Seconds between scrape requests
         rate_limit_llm: Seconds between LLM API calls
@@ -29,6 +31,13 @@ def run_pipeline(companies: List[Dict],
     """
     
     total_start_time = time.time()
+    
+    # CREATE OUTPUT FOLDER
+    os.makedirs('output', exist_ok=True)
+    
+    # READ INPUT FILE
+    df = pd.read_csv(input_file)
+    companies = df.to_dict('records')
     
     # ==================== STAGE 1: PROGRAMMATIC FILTER ====================
     print(f"\n{'='*70}")
@@ -137,45 +146,60 @@ def run_pipeline(companies: List[Dict],
     print(f"  ")
     print(f"  ✅ FINAL PASS:        {len(final_pass):3} ({len(final_pass)/len(companies)*100:.0f}%)")
     print(f"  ❌ FINAL REJECT:      {len(final_reject):3} ({len(final_reject)/len(companies)*100:.0f}%)")
-    print(f"  ⚠️  MANUAL REVIEW:    {len(final_manual):3} ({len(final_manual)/len(companies)*100:.0f}%)")
+    if final_manual:
+        print(f"  ⚠️  MANUAL REVIEW:    {len(final_manual):3} ({len(final_manual)/len(companies)*100:.0f}%)")
     print(f"\n  Total execution time:")
-    print(f"      └─ Stage 1 (filter):  {stage1_time:.1f}s")
-    print(f"      └─ Stage 2 (LLM):     {stage2_time:.1f}s")
-    print(f"      └─ Total:             {total_time:.1f}s")
+    print(f"      └─ Stage 1 (filter):      {stage1_time:.1f}s")
+    print(f"      └─ Stage 2 (LLM):         {stage2_time:.1f}s")
+    print(f"      └─ Total:                 {total_time:.1f}s")
     print(f"{'='*70}")
     
     # ==================== SAVE FILES ====================
-    # Final PASS
+    
+    # TXT files with company name -> reason format
     if final_pass:
-        df_pass = pd.DataFrame([{
-            'company_name': r.get('company_name', ''),
-            'domain': r.get('domain', ''),
-            'source': 'programmatic' if r in stage1_pass else 'llm_triage',
-            'reason': r.get('reason', '')
-        } for r in final_pass])
-        df_pass.to_csv('final_pass.csv', index=False)
-        print(f"\n✅ Saved: final_pass.csv ({len(final_pass)} companies)")
-    
-    # Final REJECT
+        with open('output/final_pass.txt', 'w', encoding='utf-8') as f:
+            for r in final_pass:
+                f.write(f"{r.get('company_name', '')} -> reason: {r.get('reason', '')}\n")
+        print(f"\n✅ Saved: output/final_pass.txt ({len(final_pass)} companies)")
+        
     if final_reject:
-        df_reject = pd.DataFrame([{
-            'company_name': r.get('company_name', ''),
-            'domain': r.get('domain', ''),
-            'source': 'programmatic' if r in stage1_reject else 'llm_triage',
-            'reason': r.get('reason', '')
-        } for r in final_reject])
-        df_reject.to_csv('rejected.csv', index=False)
-        print(f"❌ Saved: rejected.csv ({len(final_reject)} companies)")
-    
-    # Manual review
+        with open('output/rejected.txt', 'w', encoding='utf-8') as f:
+            for r in final_reject:
+                f.write(f"{r.get('company_name', '')} -> reason: {r.get('reason', '')}\n")
+        print(f"❌ Saved: output/rejected.txt ({len(final_reject)} companies)")
+            
     if final_manual:
-        df_manual = pd.DataFrame([{
-            'company_name': r.get('company_name', ''),
-            'domain': r.get('domain', ''),
-            'reason': r.get('reason', '')
-        } for r in final_manual])
-        df_manual.to_csv('manual_review.csv', index=False)
-        print(f"⚠️  Saved: manual_review.csv ({len(final_manual)} companies)")
+        with open('output/manual_review.txt', 'w', encoding='utf-8') as f:
+            for r in final_manual:
+                f.write(f"{r.get('company_name', '')} -> reason: {r.get('reason', '')}\n")
+        print(f"⚠️  Saved: output/manual_review.txt ({len(final_manual)} companies)")
+            
+    # Create lookup dict for decisions
+    decisions = {}
+    for r in final_pass:
+        decisions[r.get('company_name', '')] = 'PASS'
+    for r in final_manual:
+        decisions[r.get('company_name', '')] = 'MANUAL_REVIEW'
+    for r in final_reject:
+        decisions[r.get('company_name', '')] = 'REJECT'
+    
+    # Load original data and update
+    if input_file:
+        if input_file.endswith('.xlsx'):
+            df_original = pd.read_excel(input_file)
+        else:
+            df_original = pd.read_csv(input_file)
+        
+        # Update Qualify Contact column
+        df_original['Qualify Contact'] = df_original['Company Name'].map(decisions)
+        
+        # Remove rejects - keep only PASS and MANUAL_REVIEW
+        df_filtered = df_original[df_original['Qualify Contact'].isin(['PASS', 'MANUAL_REVIEW'])]
+        
+        # Save updated Excel
+        df_filtered.to_excel('output/qualified_companies.xlsx', index=False)
+        print(f"📊 Saved: output/qualified_companies.xlsx ({len(df_filtered)} companies - rejects removed)")
     
     return {
         'pass': final_pass,
@@ -188,7 +212,13 @@ def run_pipeline(companies: List[Dict],
 
 
 if __name__ == "__main__":
-    df = pd.read_csv('companies.csv')
+    input_file = 'companies.xlsx'  # or 'companies.csv'
+    
+    if input_file.endswith('.xlsx'):
+        df = pd.read_excel(input_file)
+    else:
+        df = pd.read_csv(input_file)
+    
     companies = df.to_dict('records')
     
-    results = run_pipeline(companies, run_llm_triage=True)
+    results = run_pipeline(companies, input_file=input_file, run_llm_triage=True, run_web_search_triage=False)

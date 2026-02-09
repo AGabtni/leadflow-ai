@@ -1,2 +1,6 @@
 pandas
 openpyxl
+beautifulsoup4
+cloudscraper
+google-genai
+python-dotenv
