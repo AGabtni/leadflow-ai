@@ -1,0 +1,6 @@
+aiohttp
+pandas
+python-dotenv
+openai
+tqdm
+openpyxl
