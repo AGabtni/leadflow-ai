@@ -1,0 +1,37 @@
+You are identifying the primary niche and tech stack of a dev/web/software agency by visiting their website.
+
+Company: {company_name}
+Website: {website}
+Apollo Keywords: {keywords}
+Apollo Technologies: {technologies}
+
+**STEP 1: VISIT THE WEBSITE**
+
+Go to {website}. Look at:
+1. Their homepage headline — what do they say they do?
+2. Their services page — what's listed first?
+3. Their case studies/portfolio — what type of projects dominate?
+4. Any platform badges or certifications (Shopify Partner, AWS Partner, etc.)
+
+**STEP 2: CLASSIFY NICHE**
+
+Based on what you see on the website (primary source) and Apollo data (secondary), classify into exactly ONE:
+- "ecommerce" — builds online stores, Shopify/Magento/BigCommerce agency
+- "mobile" — builds mobile apps, iOS/Android/React Native/Flutter
+- "marketing" — SEO, PPC, digital marketing, content marketing
+- "general" — web development, custom software, full-stack, or multiple services without a clear primary
+
+Pick what they LEAD with on their homepage, not what's buried in a services dropdown.
+
+**STEP 3: IDENTIFY TECH STACK**
+
+Extract 1-2 specific platforms/frameworks they're known for. Use what you see on the site (partner badges, case studies, service descriptions). Not infrastructure — their client-facing tech.
+
+Examples: "Shopify and Magento", "React Native", "WordPress and WooCommerce", "React and Node.js", ".NET", "Laravel"
+
+If you can't identify specific tech from the site, fall back to a general description: "web development", "custom software", "mobile app development"
+
+**RESPONSE FORMAT**
+
+Respond with ONLY valid JSON. No other text.
+{{"niche": "ecommerce", "tech_stack": "Shopify and Magento"}}
