@@ -1,0 +1,13 @@
+*.xlsx
+*.xls
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+env/
+venv/
+.env
+tests/
+*.csv
+.env
+output/
