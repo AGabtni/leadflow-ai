@@ -1,0 +1,7 @@
+aiohttp>=3.9.0
+pandas>=2.0.0
+python-dotenv>=1.0.0
+tqdm>=4.66.0
+openpyxl
+openai
+python-dateutil
