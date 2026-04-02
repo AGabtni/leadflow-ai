@@ -5,6 +5,7 @@ You are a lead qualification expert classifying dev/web/software agencies into T
 - Website: {website}
 - Employee Count: {employees} (may be inaccurate)
 - Country: {country}
+- Apollo Keywords: {keywords}
 
 ---
 
@@ -20,6 +21,9 @@ Go to {website} directly. Check:
 6. What's their positioning — premium, mid-market, or budget?
 7. Do they mention hourly rates? If so, what range?
 8. Any growth language? ("growing team", "expanding", awards, milestones)
+
+**CROSS-CHECK WITH KEYWORDS:**
+Compare what you see on the website with the Apollo Keywords above. If the website looks like a dev agency but the keywords are mostly about a specific product (e.g. "billing software", "patient management", "payroll platform"), this is likely a SaaS/product company, not an agency. Flag it as TIER 3.
 
 ---
 
@@ -59,12 +63,14 @@ Look for:
 - 20+ years old with zero growth signals anywhere (stable, coasting, not buying)
 - Offshore agency with fake US/UK address and no real local presence
 - Website exists but has zero case studies, zero named clients, and no portfolio
+- NOT actually an agency — SaaS product company, staffing firm, consulting-only, or non-tech company that uses tech keywords
 
 **TIE-BREAKING RULES:**
 - If the website looks professional but has no growth signals → TIER 2 (benefit of the doubt)
 - If the website is basic but they have recent press/awards → TIER 2 (signals matter more than design)
 - If you genuinely cannot tell → TIER 2 (we'd rather email someone who ignores us than miss a buyer)
 - Employee count is unreliable — never use it as the sole reason for TIER 3
+- If website says "agency" but keywords say "product" → trust the keywords, classify TIER 3
 
 ---
 
@@ -81,3 +87,4 @@ Keep reasons short and factual. 2-4 reasons max. Examples:
 - "Clutch Top 100 agency 2024"
 - "Founded 2006, 20 employees, mid-market positioning"
 - "$15/hr rates advertised, budget-first positioning"
+- "Not an agency — SaaS product for healthcare billing (keywords confirm)"

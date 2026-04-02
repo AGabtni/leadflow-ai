@@ -127,6 +127,7 @@ async def enrich_tier1(input_file: str, output_dir: str):
         sys.exit(1)
 
     results = []
+    not_agencies = []
 
     async with aiohttp.ClientSession() as session:
         for idx, row in tqdm(df.iterrows(), total=len(df), desc="Tier 1"):
@@ -135,31 +136,77 @@ async def enrich_tier1(input_file: str, output_dir: str):
             keywords = safe_str(row.get(col_keywords)) if col_keywords else ""
             technologies = safe_str(row.get(col_technologies)) if col_technologies else ""
 
-            niche, tech_stack = await perplexity_enrich(
+            enrichment = await perplexity_enrich(
                 session, prompt_template, company, website, keywords, technologies
             )
 
-            results.append({
-                'email': safe_str(row.get(col_email)),
-                'first_name': safe_str(row.get(col_fname)),
-                'company_name': company,
-                'niche': niche,
-                'tech_stack': tech_stack,
-                'open_role': '',  # Blank for manual fill
-            })
+            if not enrichment.get("is_agency", True):
+                not_agencies.append({
+                    'first_name': safe_str(row.get(col_fname)),
+                    'website' : col_website,
+                    'company_name': company,
+                    'reason': enrichment.get("reason", "Not an agency"),
+                })
+            else:
+                clean_name = enrichment.get("clean_name", company)
+                niche = enrichment.get("niche", "general")
+                tech_stack = enrichment.get("tech_stack", "web development")
+
+                # POST-PROCESSING: override niche based on tech_stack
+                tech_lower = tech_stack.lower()
+                if any(kw in tech_lower for kw in ["seo", "ppc", "google ads", "facebook ads", "digital marketing", "paid media", "content marketing"]):
+                    niche = "marketing"
+                elif any(kw in tech_lower for kw in ["shopify", "magento", "bigcommerce", "woocommerce", "woo commerce"]):
+                    niche = "ecommerce"
+                elif any(kw in tech_lower for kw in ["react native", "flutter", "swift", "kotlin"]):
+                    niche = "mobile"
+
+                # FALLBACK: reject vague tech_stack, try Apollo Technologies
+                if tech_stack.lower() in ("custom software", "web development", "custom software development",
+                                          "mobile app development", "web and mobile apps", "full-stack development",
+                                          "application development", "software development"):
+                    apollo_tech = extract_tech_from_apollo(technologies)
+                    if apollo_tech:
+                        tech_stack = apollo_tech
+
+                # CLEANUP: sanitize tech_stack from AI output
+                tech_stack = clean_tech_stack(tech_stack)
+
+                # If cleanup stripped everything, try Apollo Technologies
+                if not tech_stack:
+                    tech_stack = extract_tech_from_apollo(technologies) or "web development"
+
+                results.append({
+                    'email': safe_str(row.get(col_email)),
+                    'first_name': safe_str(row.get(col_fname)),
+                    'company_name': clean_name,
+                    'niche': niche,
+                    'tech_stack': tech_stack,
+                    'open_role': '',
+                })
 
             await asyncio.sleep(DELAY_BETWEEN_REQUESTS)
 
-    # Write single CSV
+    # Write agency CSV
+    out_dir = Path(output_dir)
     out_df = pd.DataFrame(results)
-    out_path = Path(output_dir) / "tier1_instantly.csv"
+    out_path = out_dir / "tier1_instantly.csv"
     out_df.to_csv(out_path, index=False, encoding='utf-8')
+
+    # Write rejected non-agencies
+    if not_agencies:
+        reject_path = out_dir / "tier1_not_agencies.csv"
+        pd.DataFrame(not_agencies).to_csv(reject_path, index=False, encoding='utf-8')
 
     print(f"\n{'='*50}")
     print(f"TIER 1 ENRICHMENT COMPLETE")
     print(f"{'='*50}")
-    print(f"Leads: {len(out_df)}")
-    print(f"Output: {out_path}")
+    print(f"Agencies:      {len(results)}")
+    print(f"Not agencies:  {len(not_agencies)}")
+    print(f"\nOutput: {out_path}")
+    if not_agencies:
+        print(f"Rejected: {reject_path}")
+        print(f"\nReview the rejected list — if any are actually agencies, move them back.")
     print(f"\nNEXT: Fill in the 'open_role' column manually, then upload to Instantly.")
 
 
@@ -170,8 +217,9 @@ async def perplexity_enrich(
     website: str,
     keywords: str,
     technologies: str
-) -> tuple[str, str]:
-    """Call Perplexity to get niche and tech_stack."""
+) -> dict:
+    """Call Perplexity to get niche, tech_stack, and agency verification.
+    Returns dict with is_agency, niche, tech_stack, clean_name, reason."""
 
     prompt = prompt_template.format(
         company_name=company_name,
@@ -189,7 +237,7 @@ async def perplexity_enrich(
         "model": PERPLEXITY_MODEL,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0.1,
-        "max_tokens": 200
+        "max_tokens": 300
     }
 
     for attempt in range(RETRY_ATTEMPTS):
@@ -206,28 +254,168 @@ async def perplexity_enrich(
                     continue
 
                 if response.status != 200:
-                    return "general", "web development"
+                    return {"is_agency": True, "niche": "general", "tech_stack": "web development", "clean_name": company_name}
 
                 data = await response.json()
                 content = data["choices"][0]["message"]["content"]
                 result = parse_json_response(content)
 
+                # If not agency, return early
+                if not result.get("is_agency", True):
+                    return {"is_agency": False, "reason": result.get("reason", "Not an agency")}
+
                 niche = result.get("niche", "general")
                 tech_stack = result.get("tech_stack", "web development")
+                clean_name = result.get("clean_name", company_name)
 
                 # Validate niche
                 if niche not in ("ecommerce", "mobile", "marketing", "general"):
                     niche = "general"
 
-                return niche, tech_stack
+                # Reject generic tech_stack — try to extract from technologies field
+                if tech_stack.lower() in ("custom software", "web development", "custom software development"):
+                    tech_stack = extract_tech_from_apollo(technologies) or tech_stack
+
+                return {
+                    "is_agency": True,
+                    "niche": niche,
+                    "tech_stack": tech_stack,
+                    "clean_name": clean_name
+                }
 
         except (asyncio.TimeoutError, aiohttp.ClientError, json.JSONDecodeError):
             if attempt < RETRY_ATTEMPTS - 1:
                 await asyncio.sleep(RETRY_DELAY_SECONDS)
                 continue
-            return "general", "web development"
+            return {"is_agency": True, "niche": "general", "tech_stack": "web development", "clean_name": company_name}
 
-    return "general", "web development"
+    return {"is_agency": True, "niche": "general", "tech_stack": "web development", "clean_name": company_name}
+
+
+def extract_tech_from_apollo(technologies: str) -> Optional[str]:
+    """Try to extract meaningful dev tech from Apollo Technologies field.
+    Returns top 1-2 dev frameworks, ignoring infrastructure."""
+
+    if not technologies:
+        return None
+
+    tech_lower = technologies.lower()
+
+    # BLOCKLIST — never include these in email tech_stack
+    blocklist = [
+        "aws", "amazon aws", "amazon", "google cloud", "microsoft azure", "azure",
+        "docker", "kubernetes", "nginx", "apache", "heroku", "digitalocean",
+        "cloudflare", "google analytics", "google tag manager", "google font api",
+        "bootstrap", "bootstrap framework", "jquery", "tailwind",
+        "github", "gitlab", "bitbucket", "jira", "confluence",
+        "mailchimp", "sendgrid", "twilio", "stripe", "segment",
+        "google adsense", "doubleclick", "hotjar", "mixpanel",
+        "aws sdk", "aws sdk for javascript", "firebase",
+        "redis", "postgresql", "mysql", "mongodb", "elasticsearch",
+        "linux", "ubuntu", "centos", "windows server",
+        "asp.net", "cloud computing",
+    ]
+
+    # Priority dev frameworks (order matters — more specific first)
+    dev_frameworks = [
+        ("shopify plus", "Shopify Plus"),
+        ("shopify", "Shopify"),
+        ("magento", "Magento"),
+        ("bigcommerce", "BigCommerce"),
+        ("woocommerce", "WooCommerce"),
+        ("woo commerce", "WooCommerce"),
+        ("react native", "React Native"),
+        ("flutter", "Flutter"),
+        ("swift", "Swift"),
+        ("kotlin", "Kotlin"),
+        ("next.js", "Next.js"),
+        ("react", "React"),
+        ("angular", "Angular"),
+        ("vue.js", "Vue.js"),
+        ("vue", "Vue.js"),
+        ("node.js", "Node.js"),
+        ("laravel", "Laravel"),
+        (".net", ".NET"),
+        ("django", "Django"),
+        ("ruby on rails", "Ruby on Rails"),
+        ("python", "Python"),
+        ("php", "PHP"),
+        ("wordpress", "WordPress"),
+        ("drupal", "Drupal"),
+        ("webflow", "Webflow"),
+        ("sitecore", "Sitecore"),
+        ("umbraco", "Umbraco"),
+        ("kentico", "Kentico"),
+        ("hubspot", "HubSpot"),
+        ("salesforce", "Salesforce"),
+        ("wix", "Wix"),
+    ]
+
+    found = []
+    for keyword, display_name in dev_frameworks:
+        if keyword in tech_lower and display_name not in found:
+            # Skip if it's just a blocklisted infrastructure tool
+            if keyword in blocklist:
+                continue
+            found.append(display_name)
+            if len(found) == 2:
+                break
+
+    if found:
+        return " and ".join(found)
+    return None
+
+
+def clean_tech_stack(tech_stack: str) -> str:
+    """Remove infrastructure/devops/analytics from tech_stack output.
+    Also dedupe (.NET and ASP.NET → .NET) and strip vague terms."""
+
+    if not tech_stack:
+        return tech_stack
+
+    # Split on " and "
+    parts = [p.strip() for p in tech_stack.split(" and ")]
+
+    # Remove blocklisted items
+    infra_blocklist = {
+        "aws", "amazon aws", "amazon", "google cloud", "microsoft azure", "azure",
+        "docker", "kubernetes", "nginx", "apache", "heroku", "digitalocean",
+        "cloudflare", "google analytics", "google tag manager", "google font api",
+        "bootstrap", "bootstrap framework", "jquery", "tailwind css",
+        "github", "gitlab", "bitbucket", "jira",
+        "mailchimp", "sendgrid", "twilio", "stripe", "segment",
+        "google adsense", "doubleclick", "hotjar", "mixpanel",
+        "aws sdk", "aws sdk for javascript", "firebase",
+        "redis", "postgresql", "mysql", "mongodb", "elasticsearch",
+        "linux", "embedded linux", "ubuntu", "centos", "windows server",
+        "asp.net", "cloud computing", "cloud platforms",
+        "android", "ios",  # too generic on their own as tech_stack
+    }
+
+    vague_blocklist = {
+        "custom software", "web development", "custom software development",
+        "mobile app development", "web and mobile apps", "full-stack development",
+        "application development", "software development", "automotive software",
+        "enterprise platforms", "enterprise software", "cloud-based software",
+    }
+
+    cleaned = []
+    for part in parts:
+        if part.lower() in infra_blocklist:
+            continue
+        if part.lower() in vague_blocklist:
+            continue
+        cleaned.append(part)
+
+    # Dedupe: .NET and ASP.NET → .NET
+    if ".NET" in cleaned and "ASP.NET" in cleaned:
+        cleaned.remove("ASP.NET")
+
+    if cleaned:
+        return " and ".join(cleaned[:2])
+
+    # Everything got stripped — this tech_stack is all infrastructure/vague
+    return ""
 
 
 # ============================================================================
@@ -265,20 +453,42 @@ def enrich_tier2(input_file: str, output_dir: str):
     marketing = []
     general = []
     review = []
+    not_agencies = []
 
     for idx, row in tqdm(df.iterrows(), total=len(df), desc="Tier 2"):
         company = safe_str(row.get(col_company))
         keywords = safe_str(row.get(col_keywords)) if col_keywords else ""
         technologies = safe_str(row.get(col_technologies)) if col_technologies else ""
 
-        niche, tech_stack, confidence = gpt_enrich(
-            client, prompt_template, company, keywords, technologies
-        )
+        result = gpt_enrich_full(client, prompt_template, company, keywords, technologies)
+
+        # Non-agency check
+        if not result.get("is_agency", True):
+            not_agencies.append({
+                'email': safe_str(row.get(col_email)),
+                'first_name': safe_str(row.get(col_fname)),
+                'company_name': company,
+                'reason': result.get("reason", "Not an agency"),
+            })
+            continue
+
+        niche = result.get("niche", "general")
+        tech_stack = result.get("tech_stack", "web development")
+        confidence = result.get("confidence", "low")
+
+        # POST-PROCESSING: override niche based on tech_stack content
+        tech_lower = tech_stack.lower()
+        if any(kw in tech_lower for kw in ["seo", "ppc", "google ads", "facebook ads", "digital marketing", "paid media", "content marketing"]):
+            niche = "marketing"
+        elif any(kw in tech_lower for kw in ["shopify", "magento", "bigcommerce", "woocommerce", "woo commerce"]):
+            niche = "ecommerce"
+        elif any(kw in tech_lower for kw in ["react native", "flutter", "swift", "kotlin"]):
+            niche = "mobile"
 
         lead = {
             'email': safe_str(row.get(col_email)),
             'first_name': safe_str(row.get(col_fname)),
-            'company_name': company,
+            'company_name': clean_company_name(company),
             'tech_stack': tech_stack,
         }
 
@@ -329,6 +539,11 @@ def enrich_tier2(input_file: str, output_dir: str):
         pd.DataFrame(review).to_csv(p, index=False)
         files_written.append(("Review (manual)", len(review), p))
 
+    if not_agencies:
+        p = out_dir / "tier2_not_agencies.csv"
+        pd.DataFrame(not_agencies).to_csv(p, index=False)
+        files_written.append(("Not agencies", len(not_agencies), p))
+
     print(f"\n{'='*50}")
     print(f"TIER 2 ENRICHMENT COMPLETE")
     print(f"{'='*50}")
@@ -341,6 +556,10 @@ def enrich_tier2(input_file: str, output_dir: str):
         print(f"  Check 'suggested_niche' column, correct if needed,")
         print(f"  then move rows to the appropriate niche CSV.")
 
+    if not_agencies:
+        print(f"\nFLAGGED: {len(not_agencies)} leads in tier2_not_agencies.csv")
+        print(f"  Review — if any are actually agencies, move them back.")
+
 
 def gpt_enrich(
     client: OpenAI,
@@ -349,7 +568,25 @@ def gpt_enrich(
     keywords: str,
     technologies: str
 ) -> tuple[str, str, str]:
-    """Call GPT to get niche, tech_stack, and confidence."""
+    """Call GPT to get niche, tech_stack, and confidence. Legacy wrapper."""
+
+    result = gpt_enrich_full(client, prompt_template, company_name, keywords, technologies)
+
+    if not result.get("is_agency", True):
+        return "general", "web development", "low"
+
+    return result.get("niche", "general"), result.get("tech_stack", "web development"), result.get("confidence", "low")
+
+
+def gpt_enrich_full(
+    client: OpenAI,
+    prompt_template: str,
+    company_name: str,
+    keywords: str,
+    technologies: str
+) -> dict:
+    """Call GPT to get niche, tech_stack, confidence, and agency verification.
+    Returns full dict."""
 
     prompt = prompt_template.format(
         company_name=company_name,
@@ -368,6 +605,10 @@ def gpt_enrich(
         content = response.choices[0].message.content.strip()
         result = parse_json_response(content)
 
+        # Non-agency response
+        if not result.get("is_agency", True):
+            return {"is_agency": False, "reason": result.get("reason", "Not an agency")}
+
         niche = result.get("niche", "general")
         tech_stack = result.get("tech_stack", "web development")
         confidence = result.get("confidence", "low")
@@ -378,10 +619,83 @@ def gpt_enrich(
         if confidence not in ("high", "low"):
             confidence = "low"
 
-        return niche, tech_stack, confidence
+        # Reject generic tech_stack — try Apollo Technologies as fallback
+        if tech_stack.lower() in ("custom software", "web development", "custom software development", "mobile app development"):
+            tech_stack = extract_tech_from_apollo(technologies) or tech_stack
+
+        # Sanitize
+        tech_stack = clean_tech_stack(tech_stack) or extract_tech_from_apollo(technologies) or tech_stack
+
+        # CLEANUP: sanitize tech_stack
+        tech_stack = clean_tech_stack(tech_stack)
+
+        # If cleanup stripped everything, try Apollo Technologies
+        if not tech_stack:
+            tech_stack = extract_tech_from_apollo(technologies) or "web development"
+
+        return {
+            "is_agency": True,
+            "niche": niche,
+            "tech_stack": tech_stack,
+            "confidence": confidence
+        }
 
     except Exception:
-        return "general", "web development", "low"
+        return {"is_agency": True, "niche": "general", "tech_stack": "web development", "confidence": "low"}
+
+
+def clean_company_name(name: str) -> str:
+    """Strip taglines, subtitles, and fix encoding in company names."""
+    if not name:
+        return name
+
+    # Fix common encoding issues
+    replacements = {
+        'Â®': '®',
+        'Â©': '©',
+        'Â™': '™',
+        'â€™': "'",
+        'â€\x99': "'",
+        'â€"': '—',
+        'â€˜': "'",
+        'â€œ': '"',
+        'â€\x9d': '"',
+        'â€': '"',
+        'Ã©': 'é',
+        'Ã¨': 'è',
+        'Ã¼': 'ü',
+        'Ã¶': 'ö',
+        'Ã¤': 'ä',
+        '\u00c2': '',
+        '\u00ae': '®',
+    }
+    for bad, good in replacements.items():
+        name = name.replace(bad, good)
+
+    # Remove registered/trademark symbols
+    for sym in ['®', '™', '©']:
+        name = name.replace(sym, '')
+
+    # Strip taglines after common separators (with and without spaces)
+    for sep in [' - ', ' — ', ' – ', ': ', ' | ', '| ', ' |']:
+        if sep in name:
+            name = name.split(sep)[0]
+
+    # Strip common suffixes that add noise
+    suffixes_to_strip = [
+        ' Web Design and Digital Marketing Agency',
+        ' Web Design & Digital Marketing Agency',
+        ' Website Design',
+        ' Web Design and Development Services',
+        ' Web Design & Development Services',
+        ' IT Services and IT Consulting',
+        ' IT Services & IT Consulting',
+    ]
+    for suffix in suffixes_to_strip:
+        if name.endswith(suffix):
+            name = name[:-len(suffix)]
+
+    return name.strip()
 
 
 # ============================================================================
@@ -491,7 +805,6 @@ def main():
     input_file = sys.argv[2]
 
     if not Path(input_file).exists():
-        print(input_file)
         print(f"ERROR: File not found: {input_file}")
         sys.exit(1)
 

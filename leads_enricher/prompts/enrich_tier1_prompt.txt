@@ -1,37 +1,94 @@
-You are identifying the primary niche and tech stack of a dev/web/software agency by visiting their website.
+You are identifying the primary niche and tech stack of a company, AND verifying it is actually a dev/web/software agency.
 
 Company: {company_name}
 Website: {website}
 Apollo Keywords: {keywords}
 Apollo Technologies: {technologies}
 
-**STEP 1: VISIT THE WEBSITE**
+---
 
-Go to {website}. Look at:
-1. Their homepage headline — what do they say they do?
-2. Their services page — what's listed first?
-3. Their case studies/portfolio — what type of projects dominate?
-4. Any platform badges or certifications (Shopify Partner, AWS Partner, etc.)
+**STEP 1: IS THIS A DEV/WEB/SOFTWARE AGENCY?**
+
+Visit {website}. Determine if this company builds websites, apps, or software FOR CLIENTS.
+
+It is NOT an agency if:
+- It sells its own SaaS/software product (e.g. a CMS, a platform, an AI tool)
+- It's a consulting/advisory firm with no development work
+- It's a staffing/recruiting company that places developers
+- It's a company in another industry (finance, energy, healthcare) that uses tech internally
+- The website describes a PRODUCT, not a SERVICE
+
+If NOT an agency, respond:
+{{"is_agency": false, "reason": "short reason"}}
+
+If it IS an agency, continue to Step 2.
+
+---
 
 **STEP 2: CLASSIFY NICHE**
 
 Based on what you see on the website (primary source) and Apollo data (secondary), classify into exactly ONE:
-- "ecommerce" — builds online stores, Shopify/Magento/BigCommerce agency
-- "mobile" — builds mobile apps, iOS/Android/React Native/Flutter
-- "marketing" — SEO, PPC, digital marketing, content marketing
-- "general" — web development, custom software, full-stack, or multiple services without a clear primary
 
-Pick what they LEAD with on their homepage, not what's buried in a services dropdown.
+- "ecommerce" — if they primarily build online stores or work with eCommerce platforms
+  SIGNALS: Shopify, Shopify Plus, Magento, BigCommerce, WooCommerce, "eCommerce agency", online store projects in portfolio
+  
+- "mobile" — if they primarily build mobile apps
+  SIGNALS: iOS, Android, React Native, Flutter, Swift, Kotlin, "mobile app development", app store screenshots in portfolio
+  
+- "marketing" — if they primarily do digital marketing, SEO, PPC, or lead gen
+  SIGNALS: SEO, PPC, Google Ads, content marketing, social media, "digital marketing agency", "growth marketing"
+  
+- "general" — if they do web development, custom software, or multiple services without a clear primary
+
+RULES:
+- Pick what they LEAD WITH on their homepage, not what's buried in services
+- If their company name contains "SEO", "Marketing", "Design & SEO" → likely marketing
+- If their company name contains "App Studio", "Mobile" → likely mobile
+- If their portfolio is 80%+ one category, that's their niche even if they list other services
+- If genuinely unclear → "general"
+
+---
 
 **STEP 3: IDENTIFY TECH STACK**
 
-Extract 1-2 specific platforms/frameworks they're known for. Use what you see on the site (partner badges, case studies, service descriptions). Not infrastructure — their client-facing tech.
+Extract 1-2 SPECIFIC platforms/frameworks they build with for clients.
 
-Examples: "Shopify and Magento", "React Native", "WordPress and WooCommerce", "React and Node.js", ".NET", "Laravel"
+CRITICAL RULES:
+- NEVER return "custom software" or "web development" — these are meaningless in an email
+- Instead, find their actual tools: React, Node.js, Laravel, .NET, Python/Django, WordPress, etc.
+- Check their case studies, job postings, partner badges, and Technologies field for clues
+- For ecommerce: Shopify, Shopify Plus, Magento, BigCommerce, WooCommerce
+- For mobile: React Native, Flutter, iOS/Android, Swift, Kotlin
+- For marketing: WordPress, HubSpot, Webflow, Google Ads, SEO
+- For general: their primary dev framework (React, Node.js, .NET, Laravel, Python, etc.)
+- If the Technologies field lists React, Node.js, AWS, Google Analytics — pick React and Node.js (dev tools, not infrastructure)
+- If you truly cannot identify specific tech after checking the website → use their most prominent service description (e.g. "full-stack development", "enterprise applications")
+- Max 2 items joined with " and "
 
-If you can't identify specific tech from the site, fall back to a general description: "web development", "custom software", "mobile app development"
+---
+
+**STEP 4: CLEAN COMPANY NAME**
+
+If the company name contains a tagline, subtitle, or descriptor after a dash or colon, strip it.
+Examples:
+- "Takeoff: Web Design & SEO for B2b Saas" → "Takeoff"
+- "Connecting Point Computer Center - We Provide Solutions" → "Connecting Point"
+- "Nidish - Sales & Marketing Automation Agency" → "Nidish"
+- "EWDTech - Web Design and Development Services" → "EWDTech"
+- "Band of Coders" → "Band of Coders" (no change needed)
+
+Also fix encoding issues:
+- "TechCareÂ®" → "TechCare"
+- Any broken unicode → clean version
+
+---
 
 **RESPONSE FORMAT**
 
+If agency:
+{{"is_agency": true, "niche": "general", "tech_stack": "React and Node.js", "clean_name": "Company Name"}}
+
+If not agency:
+{{"is_agency": false, "reason": "SaaS product company — sells AI orchestration platform, not an agency"}}
+
 Respond with ONLY valid JSON. No other text.
-{{"niche": "ecommerce", "tech_stack": "Shopify and Magento"}}

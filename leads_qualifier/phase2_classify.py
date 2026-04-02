@@ -138,7 +138,8 @@ class PerplexityClient:
         company_name: str,
         website: str,
         employees: str,
-        country: str
+        country: str,
+        keywords: str = ""
     ) -> tuple[Optional[int], Optional[list], Optional[str]]:
         """
         Classify a single company using Perplexity API.
@@ -149,12 +150,16 @@ class PerplexityClient:
 
             domain = self.extract_domain(website)
 
+            # Truncate keywords if too long
+            kw = str(keywords)[:1500] if keywords else "None available"
+
             prompt = CLASSIFICATION_PROMPT.format(
                 company_name=company_name,
                 website=website or "Not provided",
                 website_domain=domain,
                 employees=employees or "Unknown",
-                country=country or "Unknown"
+                country=country or "Unknown",
+                keywords=kw
             )
 
             payload = {
@@ -352,6 +357,15 @@ async def process_single_company(
     employees = str(row.get('# Employees', '')).strip()
     country = str(row.get('Country', '')).strip()
 
+    # Find keywords field
+    keywords = ""
+    for col in ['Keywords', 'keywords', 'KEYWORDS']:
+        if col in row:
+            keywords = str(row.get(col, '')).strip()
+            if keywords and keywords.lower() not in ('nan', 'none', ''):
+                break
+            keywords = ""
+
     # Skip if no company name
     if not company_name or company_name.lower() == 'nan':
         return CompanyResult(original_row=row, error="Missing company name")
@@ -361,7 +375,7 @@ async def process_single_company(
         return CompanyResult(original_row=row, tier=3, reasons=["No website — cannot verify"])
 
     tier, reasons, error = await client.classify_company(
-        session, company_name, website, employees, country
+        session, company_name, website, employees, country, keywords
     )
 
     return CompanyResult(

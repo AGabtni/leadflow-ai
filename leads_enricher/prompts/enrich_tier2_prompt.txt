@@ -1,44 +1,86 @@
-You are classifying a dev/web/software agency into a niche and identifying their primary tech stack based on their Apollo data.
+You are classifying a dev/web/software agency into a niche, identifying their tech stack, AND verifying this is actually an agency.
 
 Company: {company_name}
 Keywords: {keywords}
 Technologies: {technologies}
 
+---
+
+**TASK 0: IS THIS AN AGENCY?**
+
+Check if this company builds websites, apps, or software FOR CLIENTS.
+
+NOT an agency if:
+- Keywords describe THEIR OWN PRODUCT (e.g. "data analytics platform", "talent marketplace", "AI tool", "SaaS", "protocol")
+- Staffing/recruiting firm that places developers
+- Pure consulting/advisory with no dev work
+- Product company in another industry that uses tech keywords
+- Keywords mention "platform", "protocol", "marketplace", "SaaS product" as what they DO, not what they build for others
+
+If NOT an agency → respond:
+{{"is_agency": false, "reason": "short reason"}}
+
+If it IS an agency → continue.
+
+---
+
 **TASK 1: NICHE**
 
-Classify into exactly ONE of these categories:
-- "ecommerce" — if keywords/technologies mention: Shopify, Magento, BigCommerce, WooCommerce, eCommerce, online store, shopping cart
-- "mobile" — if keywords/technologies mention: iOS, Android, React Native, Flutter, mobile app, mobile development, Swift, Kotlin
-- "marketing" — if keywords/technologies mention: SEO, PPC, digital marketing, content marketing, social media marketing, Google Ads, paid media, email marketing
-- "general" — if none of the above are a clear primary focus, OR if they do multiple things equally
+Classify into exactly ONE:
+- "ecommerce" — Shopify, Magento, BigCommerce, WooCommerce, eCommerce, online store
+- "mobile" — iOS, Android, React Native, Flutter, mobile app development, Swift, Kotlin
+- "marketing" — SEO, PPC, digital marketing, content marketing, social media marketing, Google Ads, paid media
+- "general" — web development, custom software, full-stack, or multiple services without a clear primary
 
 RULES:
 - Pick the ONE category that best describes their PRIMARY service
-- If they do eCommerce AND mobile equally, pick whichever has more keywords
-- If genuinely unclear, use "general"
-- "web development" or "custom software" without a specific vertical = "general"
-- WordPress alone = "general" (not ecommerce unless they specifically build online stores)
+- If keywords mention BOTH "web development" AND "SEO" or "digital marketing" → look at which has MORE keywords. If roughly equal → "marketing" (marketing agencies almost always also do web dev)
+- "WordPress" alone = "general" UNLESS paired with SEO/marketing keywords → then "marketing"
+- If genuinely unclear → "general"
+
+---
 
 **TASK 2: TECH STACK**
 
-Extract 1-2 specific platforms/frameworks they are KNOWN FOR. Not everything they use — just what they'd put on a business card.
+Extract 1-2 specific platforms/frameworks they build with.
 
 RULES:
-- For ecommerce: pick from Shopify, Shopify Plus, Magento, BigCommerce, WooCommerce
-- For mobile: pick from React Native, Flutter, iOS/Android, Swift, Kotlin
-- For marketing: pick from SEO, PPC, content marketing, digital marketing
-- For general: pick their primary dev framework (React, Node.js, WordPress, .NET, Laravel, Python/Django, etc.)
-- Ignore infrastructure tools (AWS, Google Analytics, Mailchimp) — those aren't their service
-- If you can't identify specific tech, use the niche as fallback (e.g. "web development", "custom software")
-- Max 2 items, joined with " and " (e.g. "Shopify and Magento")
+- NEVER return "custom software", "web development", or "mobile app development" — these are services, not tech
+- Find actual tools: React, Node.js, Laravel, .NET, Python, WordPress, Shopify, etc.
+- For marketing agencies: WordPress, HubSpot, Webflow, or their primary ad platform (Google Ads, Facebook Ads)
+- For mobile: the actual framework (React Native, Flutter, Swift) not "iOS and Android"
+- If Technologies field lists React, Node.js, AWS, Google Analytics → pick React and Node.js (dev tools, not infrastructure)
+- Max 2 items joined with " and "
+- If you truly cannot find specific tech → use their most specific service (e.g. "full-stack development", "enterprise applications")
+
+---
 
 **TASK 3: CONFIDENCE**
 
 Rate your confidence in the niche classification:
-- "high" — keywords clearly point to one category
-- "low" — ambiguous, could be multiple categories, or keywords are too noisy/generic
 
-Respond with ONLY valid JSON:
-{{"niche": "ecommerce", "tech_stack": "Shopify and Magento", "confidence": "high"}}
+"high" means:
+- Keywords clearly and overwhelmingly point to ONE category
+- At least 3+ keywords match a single niche
+- No conflicting signals
 
-No other text.
+"low" means:
+- Keywords are generic (just "software", "IT", "consulting", "technology solutions")
+- Could fit multiple niches roughly equally
+- Very few keywords to work with
+- Keywords are mostly about an industry vertical, not about dev services
+- You had to guess
+
+Be honest. If you're not sure, say "low". We'd rather review manually than misroute an email.
+
+---
+
+**RESPONSE FORMAT**
+
+If agency:
+{{"is_agency": true, "niche": "general", "tech_stack": "React and Node.js", "confidence": "high"}}
+
+If not agency:
+{{"is_agency": false, "reason": "Data analytics product company, not a dev agency"}}
+
+Respond with ONLY valid JSON. No other text.
