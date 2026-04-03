@@ -29,10 +29,11 @@ from urllib.parse import urlparse
 
 import aiohttp
 import pandas as pd
+from pathlib import Path
 from dotenv import load_dotenv
 from tqdm import tqdm
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 # ============================================================================
 # CONFIGURATION
