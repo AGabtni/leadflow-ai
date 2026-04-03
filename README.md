@@ -55,7 +55,7 @@ Processes **1,000+ leads** through 4 automated stages — from raw company lists
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/lead-autopilot.git
+git clone https://github.com/AGabtni/leadflow-ai.git
 cd lead-autopilot
 
 # Create a virtual environment
